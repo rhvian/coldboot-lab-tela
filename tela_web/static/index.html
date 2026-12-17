@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tela Studio Web · 冷启动实验室</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">&gt;_</div>
+      <div>
+        <div class="brand-title">TELA STUDIO WEB</div>
+        <div class="brand-sub">sfumato tela · C++20/CUDA 裸机引擎控制台</div>
+      </div>
+    </div>
+
+    <div class="telemetry">
+      <div class="pill" title="GPU 显存与温度">
+        <span id="gpu-name">RTX 5090</span>
+        <div class="vram-bar-wrap"><div id="vram-fill" class="vram-bar-fill"></div></div>
+        <span id="vram-text">-- / -- GB</span>
+        <span id="gpu-temp" style="color:var(--muted)">--°C</span>
+      </div>
+
+      <div class="pill" id="dl-pill" style="display:none">
+        <span class="dot amber"></span>
+        <span id="dl-text">后台下载中</span>
+      </div>
+
+      <div class="pill">
+        <span id="engine-dot" class="dot red"></span>
+        <span id="engine-status">引擎未启动</span>
+      </div>
+
+      <button class="btn btn-sm" id="btn-quick-free" title="释放引擎常驻显存 (/free)">释放显存</button>
+      <button class="btn btn-sm btn-primary" id="btn-go-engine">引擎配置</button>
+    </div>
+  </header>
+
+  <!-- Main 3-Pane Shell -->
+  <div class="shell" id="app-shell">
+    <!-- Left Rail -->
+    <aside class="rail">
+      <div>
+        <div class="nav-group-label">创作工作台</div>
+        <button class="nav-btn active" data-tab="video">
+          <span>Ref2VA / 文生视频</span>
+          <span class="nav-badge">AV</span>
+        </button>
+        <button class="nav-btn" data-tab="fl2va">
+          <span>首尾帧视频</span>
+          <span class="nav-badge">FL2V</span>
+        </button>
+        <button class="nav-btn" data-tab="image">
+          <span>AI 生图 / 重绘</span>
+          <span class="nav-badge">IMG</span>
+        </button>
+
+        <div class="nav-group-label" style="margin-top:10px">资产与引擎</div>
+        <button class="nav-btn" data-tab="gallery">
+          <span>成片画廊 &amp; 队列</span>
+          <span class="nav-badge" id="nav-gallery-cnt">0</span>
+        </button>
+        <button class="nav-btn" data-tab="engine">
+          <span>引擎与模型管理</span>
+          <span class="nav-badge" id="nav-model-cnt">0</span>
+        </button>
+        <button class="nav-btn" data-tab="console">
+          <span>实时推理日志</span>
+          <span class="nav-badge">LOG</span>
+        </button>
+      </div>
+
+      <div class="rail-footer">
+        <div style="font-size:11px;color:var(--muted);padding:0 4px;font-family:var(--mono)" id="rail-ckpt">
+          未加载 Checkpoint
+        </div>
+        <button class="btn btn-sm btn-red" id="btn-rail-stop" style="display:none">停止 tela serve</button>
+      </div>
+    </aside>
+
+    <!-- Center Workspace -->
+    <main class="workspace">
+      <!-- TAB 1: Ref2VA / T2V -->
+      <section class="tab-panel active" id="tab-video">
+        <div class="section-head">
+          <div>
+            <h2>音画同步视频生成（Ref2VA / T2VA）</h2>
+            <p>支持多模态参考图/参考视频/参考音频，点击下方标签一键插入提示词</p>
+          </div>
+          <button class="btn btn-sm" id="btn-v-clear">清空表单</button>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>提示词（Prompt）</span>
+            <div style="display:flex;gap:6px">
+              <button class="chip" data-insert-target="v-prompt" data-insert="<Picture 1>">+ &lt;Picture 1&gt;</button>
+              <button class="chip" data-insert-target="v-prompt" data-insert="<Video 1>">+ &lt;Video 1&gt;</button>
+              <button class="chip" data-insert-target="v-prompt" data-insert="<Audio 1>">+ &lt;Audio 1&gt;</button>
+            </div>
+          </div>
+          <textarea id="v-prompt" placeholder="描述画面主体、运镜、光影与口播台词，例如：Medium close-up of <Picture 1> speaking calmly in a dark studio, cinematic lighting, natural micro-expressions..."></textarea>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>多模态参考素材（可选：支持图 / 视频 / 音频）</span>
+            <button class="btn btn-sm" id="btn-v-pick-server">从服务器目录挑选</button>
+          </div>
+          <div class="dropzone" id="v-dropzone">
+            <div>拖拽参考图 / 参考视频 / 参考音频到此处，或 <strong>点击上传</strong></div>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:4px">上传后自动转为本地路径直通 tela serve（零二次传输开销）</div>
+            <input type="file" id="v-file-input" multiple accept="image/*,video/*,audio/*" style="display:none" />
+          </div>
+          <div class="ref-list" id="v-ref-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>视频参数设置</span></div>
+          <div class="chip-row" style="margin-top:0;margin-bottom:12px">
+            <span class="chip active" data-res-w="832" data-res-h="480" data-target="v">16:9 快速 832×480</span>
+            <span class="chip" data-res-w="1280" data-res-h="720" data-target="v">16:9 高清 1280×720</span>
+            <span class="chip" data-res-w="480" data-res-h="832" data-target="v">9:16 竖屏 480×832</span>
+            <span class="chip" data-res-w="736" data-res-h="1312" data-target="v">9:16 高清 736×1312</span>
+            <span class="chip" data-res-w="768" data-res-h="768" data-target="v">1:1 768×768</span>
+          </div>
+          <div class="grid-4">
+            <div>
+              <label class="field-label">宽度 (Width)</label>
+              <input type="number" id="v-width" value="832" step="16" />
+            </div>
+            <div>
+              <label class="field-label">高度 (Height)</label>
+              <input type="number" id="v-height" value="480" step="16" />
+            </div>
+            <div>
+              <label class="field-label">帧数 (<span id="v-sec-hint">2.0s @24fps</span>)</label>
+              <input type="number" id="v-frames" value="49" step="8" min="9" max="241" />
+            </div>
+            <div>
+              <label class="field-label">采样步数 (Steps)</label>
+              <input type="number" id="v-steps" value="20" min="2" max="60" />
+            </div>
+          </div>
+          <div class="grid-4" style="margin-top:10px">
+            <div>
+              <label class="field-label">CFG 引导强度</label>
+              <input type="number" id="v-cfg" value="4.0" step="0.5" min="1" max="15" />
+            </div>
+            <div>
+              <label class="field-label">随机种子 (Seed)</label>
+              <div style="display:flex;gap:5px">
+                <input type="number" id="v-seed" value="42" />
+                <button class="btn btn-sm" id="btn-v-rand" title="随机种子">随</button>
+              </div>
+            </div>
+            <div>
+              <label class="field-label">输出画质 (CRF)</label>
+              <input type="number" id="v-crf" value="18" min="0" max="40" />
+            </div>
+            <div>
+              <label class="field-label">参考图缩放选项</label>
+              <select id="v-ref-size">
+                <option value="">默认</option>
+                <option value=":0.92mp">:0.92mp</option>
+                <option value=":0.50mp">:0.50mp</option>
+                <option value=":match">:match</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <button class="btn btn-primary btn-lg" id="btn-v-submit">提交视频生成任务</button>
+      </section>
+
+      <!-- TAB 2: FL2VA First-Last Frame -->
+      <section class="tab-panel" id="tab-fl2va">
+        <div class="section-head">
+          <div>
+            <h2>首尾帧控制视频（FL2VA）</h2>
+            <p>精准控制起始画面与结束画面，自动对齐首尾帧锚点（需引擎加载 fl2va 权重）</p>
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:14px">
+          <div class="card" style="margin-bottom:0">
+            <div class="card-title">
+              <span>首帧图像（Start Frame）</span>
+              <button class="btn btn-sm" data-pick-slot="fl-start">选服务器图</button>
+            </div>
+            <div class="dropzone" id="fl-start-zone">
+              <img class="thumb-preview" id="fl-start-img" style="display:none" />
+              <div id="fl-start-label">拖入或点击上传首帧图</div>
+              <input type="file" id="fl-start-input" accept="image/*" style="display:none" />
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom:0">
+            <div class="card-title">
+              <span>尾帧图像（End Frame）</span>
+              <button class="btn btn-sm" data-pick-slot="fl-end">选服务器图</button>
+            </div>
+            <div class="dropzone" id="fl-end-zone">
+              <img class="thumb-preview" id="fl-end-img" style="display:none" />
+              <div id="fl-end-label">拖入或点击上传尾帧图</div>
+              <input type="file" id="fl-end-input" accept="image/*" style="display:none" />
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>过渡运镜与动作描述</span></div>
+          <textarea id="fl-prompt" placeholder="描述从首帧平滑过渡到尾帧的镜头运动、灯光与环境变化..."></textarea>
+          <div class="chip-row" style="margin-top:10px">
+            <span class="chip active" data-res-w="736" data-res-h="1280" data-target="fl">9:16 736×1280</span>
+            <span class="chip" data-res-w="1280" data-res-h="736" data-target="fl">16:9 1280×736</span>
+            <span class="chip" data-res-w="832" data-res-h="480" data-target="fl">16:9 832×480</span>
+            <span class="chip" data-res-w="736" data-res-h="1312" data-target="fl">9:16 736×1312</span>
+          </div>
+          <div class="grid-4" style="margin-top:12px">
+            <div><label class="field-label">宽度</label><input type="number" id="fl-width" value="736" step="16" /></div>
+            <div><label class="field-label">高度</label><input type="number" id="fl-height" value="1280" step="16" /></div>
+            <div><label class="field-label">帧数 (<span id="fl-sec-hint">3.4s @24fps</span>)</label><input type="number" id="fl-frames" value="81" step="8" /></div>
+            <div><label class="field-label">步数 (Steps)</label><input type="number" id="fl-steps" value="20" min="2" max="60" /></div>
+          </div>
+          <div class="grid-3" style="margin-top:10px">
+            <div><label class="field-label">CFG</label><input type="number" id="fl-cfg" value="4.0" step="0.5" /></div>
+            <div><label class="field-label">Seed</label><input type="number" id="fl-seed" value="42" /></div>
+            <div><label class="field-label">CRF</label><input type="number" id="fl-crf" value="18" /></div>
+          </div>
+        </div>
+
+        <button class="btn btn-primary btn-lg" id="btn-fl-submit">生成首尾帧视频</button>
+      </section>
+
+      <!-- TAB 3: Image Gen & Inpaint -->
+      <section class="tab-panel" id="tab-image">
+        <div class="section-head">
+          <div>
+            <h2>AI 生图与局部重绘（H3-Image / Edit）</h2>
+            <p>支持纯文生图、参考图编辑，上传图片后可直接在画布上涂抹局部重绘蒙版</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>画面描述（Prompt）</span></div>
+          <textarea id="i-prompt" placeholder="描述你想生成的 4K 画面，或基于参考图的编辑指令（例如：Replace the lighting in <Picture 1> with cold cyan server rack LEDs...）"></textarea>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>参考图与局部重绘蒙版（可选）</span>
+            <div style="display:flex;gap:6px">
+              <button class="btn btn-sm" id="btn-i-pick-server">选服务器图</button>
+              <button class="btn btn-sm" id="btn-mask-clear">清除涂抹</button>
+              <button class="btn btn-sm btn-red" id="btn-i-remove-ref">移除参考图</button>
+            </div>
+          </div>
+          <div class="dropzone" id="i-dropzone">
+            <div>拖入参考图进入「图像编辑 / 局部重绘」模式，留空则为纯文生图</div>
+            <input type="file" id="i-file-input" accept="image/*" style="display:none" />
+          </div>
+          <div id="mask-editor" style="display:none;margin-top:12px">
+            <div style="display:flex;align-items:center;gap:14px;margin-bottom:8px;flex-wrap:wrap">
+              <label style="font-size:12px;color:var(--muted)">画笔粗细 <input type="range" id="mask-brush" min="8" max="80" value="32" style="width:110px;vertical-align:middle" /></label>
+              <label style="font-size:12px;color:var(--muted)"><input type="checkbox" id="mask-invert" /> 反转蒙版</label>
+              <label style="font-size:12px;color:var(--muted)">羽化 <input type="number" id="mask-feather" value="16" min="0" max="128" style="width:65px;padding:3px 6px" /></label>
+            </div>
+            <div class="mask-wrap">
+              <canvas id="mask-canvas"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>生图参数</span></div>
+          <div class="grid-4">
+            <div>
+              <label class="field-label">尺寸 (Size)</label>
+              <select id="i-size">
+                <option value="1280x720">1280×720 (16:9)</option>
+                <option value="1344x768">1344×768 (16:9)</option>
+                <option value="768x1344">768×1344 (9:16)</option>
+                <option value="1024x1024">1024×1024 (1:1)</option>
+                <option value="1920x1080">1920×1080 (FHD)</option>
+              </select>
+            </div>
+            <div><label class="field-label">张数 (n)</label><input type="number" id="i-n" value="1" min="1" max="4" /></div>
+            <div><label class="field-label">步数 (Steps)</label><input type="number" id="i-steps" value="20" min="4" max="50" /></div>
+            <div><label class="field-label">Seed</label><input type="number" id="i-seed" value="42" /></div>
+          </div>
+        </div>
+
+        <button class="btn btn-primary btn-lg" id="btn-i-submit">生成图像</button>
+      </section>
+
+      <!-- TAB 4: Gallery & Jobs -->
+      <section class="tab-panel" id="tab-gallery">
+        <div class="section-head">
+          <div>
+            <h2>成片画廊与任务队列</h2>
+            <p>自动收录 tela serve 生成结果及服务器 /root/autodl-tmp/ 已有实测样片</p>
+          </div>
+          <button class="btn btn-sm" id="btn-gallery-refresh">刷新列表</button>
+        </div>
+
+        <div class="card" id="active-jobs-card" style="display:none">
+          <div class="card-title"><span>tela serve 队列任务</span></div>
+          <div id="active-jobs-list"></div>
+        </div>
+
+        <div class="gallery-grid" id="gallery-grid"></div>
+      </section>
+
+      <!-- TAB 5: Engine & Models -->
+      <section class="tab-panel" id="tab-engine">
+        <div class="section-head">
+          <div>
+            <h2>tela serve 引擎与模型管理</h2>
+            <p>一键启动 / 切换常驻权重，保留 Qwen KV 前缀缓存，二次生成文本编码 0 秒</p>
+          </div>
+          <button class="btn btn-sm" id="btn-run-doctor">运行 tela doctor 体检</button>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>常驻引擎启动配置</span>
+            <div style="display:flex;gap:6px">
+              <button class="chip" id="preset-ref2va">一键：Ref2VA 4步满血</button>
+              <button class="chip" id="preset-fl2va">一键：FL2VA 8步首尾帧</button>
+              <button class="chip" id="preset-image">一键：H3-Image 生图</button>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div>
+              <label class="field-label">主干模型（Diffusion Checkpoint）</label>
+              <select id="eng-ckpt"></select>
+            </div>
+            <div>
+              <label class="field-label">文本编码器（Text Encoder）</label>
+              <select id="eng-te"></select>
+            </div>
+          </div>
+          <div class="grid-3" style="margin-top:10px">
+            <div>
+              <label class="field-label">视频 VAE</label>
+              <select id="eng-vvae"></select>
+            </div>
+            <div>
+              <label class="field-label">音频 VAE</label>
+              <select id="eng-avae"></select>
+            </div>
+            <div>
+              <label class="field-label">加速 LoRA（自动识别 loras/ 目录，默认 :1.0:fold）</label>
+              <select id="eng-lora"></select>
+            </div>
+          </div>
+          <div class="grid-4" style="margin-top:10px">
+            <div>
+              <label class="field-label">DiT 量化</label>
+              <select id="eng-q-dit">
+                <option value="auto">自动检测 (推荐)</option>
+                <option value="w4a8">w4a8 (INT4)</option>
+                <option value="int8">int8</option>
+                <option value="nvfp4">nvfp4 (5090)</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label">Text Encoder 量化</label>
+              <select id="eng-q-text">
+                <option value="auto">自动检测 (推荐)</option>
+                <option value="w4a8">w4a8 (INT4)</option>
+                <option value="int8">int8</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label">默认 CRF</label>
+              <input type="number" id="eng-crf" value="18" min="0" max="40" />
+            </div>
+            <div>
+              <label class="field-label">Spark 加速</label>
+              <select id="eng-spark">
+                <option value="on">开启 (--spark on)</option>
+                <option value="off">关闭</option>
+              </select>
+            </div>
+          </div>
+          <div style="margin-top:10px">
+            <label class="field-label">附加 CLI 参数（可选）</label>
+            <input type="text" id="eng-extra" placeholder="例如 --vram-budget 28" />
+          </div>
+          <div style="display:flex;gap:10px;margin-top:14px">
+            <button class="btn btn-primary" id="btn-eng-start" style="flex:1">启动 / 切换 tela serve 常驻引擎</button>
+            <button class="btn btn-green" id="btn-eng-free">释放显存 (/free)</button>
+            <button class="btn btn-red" id="btn-eng-stop">停止引擎</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>本地模型仓库实时状态（/root/autodl-tmp/tela-models）</span>
+            <span style="font-size:11px;color:var(--muted)" id="dl-summary">实时监测中（不干扰后台下载）</span>
+          </div>
+          <table class="tbl">
+            <thead>
+              <tr><th>分类</th><th>模型文件名</th><th>大小</th><th>状态</th></tr>
+            </thead>
+            <tbody id="models-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="card" id="doctor-card" style="display:none">
+          <div class="card-title"><span>tela doctor 体检报告</span></div>
+          <div class="console-box" id="doctor-out" style="height:260px"></div>
+        </div>
+      </section>
+
+      <!-- TAB 6: Live Console -->
+      <section class="tab-panel" id="tab-console">
+        <div class="section-head">
+          <div>
+            <h2>实时引擎推理日志（tela serve stdout）</h2>
+            <p>实时观测 CUDA Graph、KV Prefix Cache 命中、DiT / Encode / Decode 精确毫秒耗时</p>
+          </div>
+          <button class="btn btn-sm" id="btn-log-refresh">立即刷新</button>
+        </div>
+        <div class="console-box" id="console-out">尚未启动 tela serve 引擎。</div>
+      </section>
+    </main>
+
+    <!-- Right Live Preview Stage -->
+    <aside class="stage-pane">
+      <div class="card-title" style="margin-bottom:0">
+        <span>实时预览台</span>
+        <span style="font-size:11px;font-family:var(--mono);color:var(--muted)" id="stage-label">IDLE</span>
+      </div>
+
+      <div class="stage-viewport" id="stage-viewport">
+        <div class="stage-empty">
+          <div style="font-size:28px;margin-bottom:8px;color:var(--cyan);font-family:var(--mono)">[ ]</div>
+          提交生成任务后，成片视频或图像将在此实时预览。<br/>也可以先去「成片画廊」点播服务器已有样片。
+        </div>
+      </div>
+
+      <div class="progress-box" id="stage-progress-box" style="display:none">
+        <div style="display:flex;justify-content:space-between;font-size:12px">
+          <span id="stage-job-status" style="color:var(--cyan);font-weight:600">排队中...</span>
+          <span id="stage-job-pct" style="font-family:var(--mono)">0%</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" id="stage-progress-fill"></div></div>
+        <div style="font-size:11px;color:var(--muted);font-family:var(--mono)" id="stage-job-meta">job_id: --</div>
+      </div>
+
+      <div id="stage-actions" style="display:none;flex-direction:column;gap:8px">
+        <div class="grid-2">
+          <a class="btn btn-primary btn-sm" id="btn-stage-dl" href="#" download>下载成片到本地</a>
+          <button class="btn btn-sm" id="btn-stage-remix" style="display:none">一键 Remix 二改</button>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:auto;margin-bottom:0">
+        <div class="card-title"><span>最近任务记录</span></div>
+        <div id="recent-mini" style="display:flex;flex-direction:column;gap:6px;max-height:190px;overflow-y:auto;font-size:12px;color:var(--muted)">
+          暂无生成记录
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Server Media Picker Modal -->
+  <div class="modal-backdrop" id="picker-modal">
+    <div class="modal-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+        <strong style="font-size:15px">从服务器目录选择素材（/root/autodl-tmp）</strong>
+        <button class="btn btn-sm" id="btn-picker-close">关闭</button>
+      </div>
+      <div class="gallery-grid" id="picker-grid" style="grid-template-columns:repeat(auto-fill,minmax(160px,1fr))"></div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toasts"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
