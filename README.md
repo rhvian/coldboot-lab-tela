@@ -4,6 +4,13 @@
 
 ---
 
+## 0. 适用平台说明（Linux 自实现 vs Windows 原仓库）
+
+- **Linux 环境（本仓库自实现，推荐云卡 / 工作站）**：本仓库的 `scripts/download_models.sh`、完整命令流及自搭 `tela_web/` 面板（反代 `tela serve :8765`）均基于 **Linux** 实测编写；`tela` 引擎本体需从官方 [sfumato-ai/tela Releases](https://github.com/sfumato-ai/tela/releases) 下载对应 Linux 包。
+- **Windows 环境（请前往原仓库下载）**：如果你使用 **Windows** 系统本地部署，请直接前往原 `tela` 仓库 [https://github.com/sfumato-ai/tela](https://github.com/sfumato-ai/tela) 下载 Windows 版引擎与对应依赖，或参考 Windows 客户端项目 [https://github.com/dsAI-Q/h3-tela-Studio](https://github.com/dsAI-Q/h3-tela-Studio)；本仓库不提供 Windows 引擎打包与适配。
+
+---
+
 ## 1. 硬件与系统门槛（基于 RTX 5090 32GB 实测）
 
 | 资源项 | 最低要求 | 实测依据与说明 |
